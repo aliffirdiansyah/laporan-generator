@@ -158,9 +158,12 @@ const now = new Date();
 $("bulan").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
 const pilihan = () => $("bulan").value.split("-").map(Number);
+const UPAH_HARIAN = 157000; // hanya ditampilkan di editor, tidak masuk PDF
 function hitung() {
   const tanggal = hariKerja(...pilihan(), kecuali);
-  $("info").textContent = `${tanggal.length} hari kerja`;
+  const gaji = tanggal.length * UPAH_HARIAN;
+  $("info").textContent = `${tanggal.length} hari kerja × Rp ${UPAH_HARIAN.toLocaleString("id-ID")} = ` +
+    `estimasi gaji Rp ${gaji.toLocaleString("id-ID")}`;
   // acak ulang hanya kalau jumlah baris berubah, supaya mengetik nama tidak mengubah foto
   if (urutan.length !== tanggal.length) urutan = acakFoto(tanggal.length, fotos.length);
   jadwalPreview();
