@@ -49,7 +49,7 @@
 <div id="thumbs"></div>
 <button id="acak" type="button">Acak ulang foto</button>
 <label>Berkas lamaran (PDF, pilih sekali) <input id="berkas" type="file" accept="application/pdf"></label>
-<small id="berkasInfo">Belum ada berkas. Tanpa berkas, yang di-download hanya laporan.</small>
+<small id="berkasInfo">Belum ada berkas. Tanpa berkas, yang disimpan hanya laporan.</small>
 <label>Ambil halaman berkas 1 sampai <input id="jmlHal" type="number" min="1" value="5"></label>
 <small>Halaman setelahnya (laporan bulan lalu) dibuang dan diganti laporan baru.</small>
 <label>Tanggal surat lamaran <input id="tglSurat" type="date"></label>
@@ -57,8 +57,7 @@
 <p class="legenda"><span class="kotak"></span> masuk <span class="kotak absen"></span> tidak masuk <span class="kotak libur"></span> libur nasional / cuti bersama <span class="kotak minggu"></span> Minggu</p>
 <div class="kal" id="kal"></div>
 <div id="info"></div>
-<button id="buat">Download PDF</button>
-<button id="simpanFolder" type="button" hidden>Simpan ke folder laporan</button>
+<button id="simpanFolder" type="button">Simpan ke folder laporan</button>
 <small id="folderInfo"></small>
 </aside>
 <main class="pratinjau">
@@ -115,7 +114,7 @@ const ambilFile = async (k) => {
   return new Promise((ok, gagal) => { r.onsuccess = () => ok(r.result); r.onerror = () => gagal(r.error); });
 };
 const infoBerkas = (b) => {
-  $("berkasInfo").textContent = b ? `Tersimpan: ${b.nama}` : "Belum ada berkas. Tanpa berkas, yang di-download hanya laporan.";
+  $("berkasInfo").textContent = b ? `Tersimpan: ${b.nama}` : "Belum ada berkas. Tanpa berkas, yang disimpan hanya laporan.";
 };
 ambilFile("berkas").then(infoBerkas).catch(() => {});
 
@@ -171,7 +170,7 @@ function hitung() {
   jadwalPreview();
 }
 
-/** PDF final (laporan, atau berkas + laporan kalau berkas tersimpan). Dipakai preview dan download. */
+/** PDF final (laporan, atau berkas + laporan kalau berkas tersimpan). Dipakai preview dan simpan. */
 async function buatPdf() {
   const [y, m] = pilihan();
   const tanggal = hariKerja(y, m, kecuali);
@@ -264,14 +263,6 @@ async function prosesTombol(tombol, kirim) {
   }
 }
 
-$("buat").onclick = () => prosesTombol($("buat"), (pdf, y, m, nama) => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-  a.download = `${nama.toUpperCase()}.pdf`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-});
-
 // Simpan langsung ke folder bersama, mis. \\10.21.33.232\...\04. LAPORAN BULANAN SURVEYOR.
 // Struktur di dalamnya: "02. 2026\11. NOVEMBER 2026\NAMA.pdf". Hanya Chrome/Edge desktop.
 const cariFolder = async (induk, cocok) => {
@@ -286,11 +277,9 @@ async function folderInduk() {
   return h;
 }
 const infoFolder = (h) => { $("folderInfo").textContent = h ? `Folder: ${h.name}` : ""; };
-if (window.showDirectoryPicker) {
-  $("simpanFolder").hidden = false;
-  ambilFile("folderLaporan").then(infoFolder).catch(() => {});
-}
+ambilFile("folderLaporan").then(infoFolder).catch(() => {});
 $("simpanFolder").onclick = () => prosesTombol($("simpanFolder"), async (pdf, y, m, nama) => {
+  if (!window.showDirectoryPicker) throw new Error("Browser ini tidak bisa menyimpan ke folder. Pakai Chrome/Edge di komputer.");
   const induk = await folderInduk();
   const fTahun = await cariFolder(induk, (n) => n === String(y) || n.endsWith(` ${y}`));
   if (!fTahun) throw new Error(`Folder tahun ${y} tidak ada di "${induk.name}". Buat dulu, mis. "03. ${y}".`);
