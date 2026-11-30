@@ -1,4 +1,4 @@
-// Dibuat dari pustaka Python holidays (ID). Cuti bersama tidak termasuk.
+// Libur nasional dari pustaka Python holidays (ID), ditambah cuti bersama SKB 3 Menteri (2025-2027).
 const LIBUR = {
 "2025-01-01": "Tahun Baru Masehi",
 "2025-01-27": "Isra Mikraj Nabi Muhammad",
@@ -104,3 +104,34 @@ const LIBUR = {
 "2030-11-23": "Isra Mikraj Nabi Muhammad (perkiraan)",
 "2030-12-25": "Hari Raya Natal"
 };
+
+// Cuti bersama SKB 3 Menteri. Tambah tiap tahun setelah SKB baru terbit (biasanya September).
+Object.assign(LIBUR, {
+"2025-01-28": "Cuti Bersama Tahun Baru Imlek",
+"2025-03-28": "Cuti Bersama Hari Suci Nyepi",
+"2025-04-02": "Cuti Bersama Idul Fitri",
+"2025-04-03": "Cuti Bersama Idul Fitri",
+"2025-04-04": "Cuti Bersama Idul Fitri",
+"2025-04-07": "Cuti Bersama Idul Fitri",
+"2025-05-13": "Cuti Bersama Hari Raya Waisak",
+"2025-05-30": "Cuti Bersama Kenaikan Yesus Kristus",
+"2025-06-09": "Cuti Bersama Idul Adha",
+"2025-08-18": "Cuti Bersama Hari Kemerdekaan",
+"2025-12-26": "Cuti Bersama Hari Raya Natal",
+"2026-02-16": "Cuti Bersama Tahun Baru Imlek",
+"2026-03-18": "Cuti Bersama Hari Suci Nyepi",
+"2026-03-20": "Cuti Bersama Idul Fitri",
+"2026-03-23": "Cuti Bersama Idul Fitri",
+"2026-03-24": "Cuti Bersama Idul Fitri",
+"2026-05-15": "Cuti Bersama Kenaikan Yesus Kristus",
+"2026-05-28": "Cuti Bersama Idul Adha",
+"2026-12-24": "Cuti Bersama Hari Raya Natal",
+"2027-02-05": "Cuti Bersama Tahun Baru Imlek",
+"2027-03-09": "Cuti Bersama Idul Fitri",
+"2027-03-12": "Cuti Bersama Idul Fitri",
+"2027-03-15": "Cuti Bersama Idul Fitri",
+"2027-03-25": "Cuti Bersama Wafat Yesus Kristus",
+"2027-05-18": "Cuti Bersama Idul Adha",
+"2027-05-19": "Cuti Bersama Hari Raya Waisak",
+"2027-12-24": "Cuti Bersama Hari Raya Natal"
+});
