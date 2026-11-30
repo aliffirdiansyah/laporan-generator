@@ -8,7 +8,20 @@
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#1d4ed8">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 480px; margin: 0 auto; padding: 16px; color: #111; }
+  body { font-family: system-ui, sans-serif; margin: 0; color: #111; display: grid;
+    grid-template-columns: 420px 1fr; height: 100vh; }
+  .editor { overflow-y: auto; padding: 16px; border-right: 1px solid #ddd; }
+  .editor h1 { font-size: 20px; margin: 0 0 8px; }
+  .pratinjau { position: relative; background: #525659; }
+  .pratinjau iframe { width: 100%; height: 100%; border: 0; display: block; }
+  #pesan { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; padding: 24px; text-align: center; pointer-events: none; }
+  #pesan:empty { display: none; }
+  @media (max-width: 800px) {
+    body { display: block; height: auto; }
+    .editor { border-right: 0; }
+    .pratinjau { height: 85vh; }
+  }
   label { display: block; margin-top: 10px; font-size: 14px; }
   input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; }
   .kal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 12px; }
@@ -23,15 +36,11 @@
   .legenda { font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .kotak { display: inline-block; width: 14px; height: 14px; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
   .kotak.absen { background: #f87171; } .kotak.libur { background: #d1d5db; } .kotak.minggu { background: #f4f4f4; }
-  .scroll { overflow-x: auto; }
-  table { border-collapse: collapse; font-size: 13px; width: 100%; }
-  th, td { border: 1px solid #999; padding: 4px 6px; text-align: center; white-space: nowrap; }
-  th { background: #f3f4f6; }
   #thumbs img { height: 60px; margin: 6px 4px 0 0; border: 1px solid #ccc; }
-  td img { height: 50px; display: block; }
 </style>
 </head>
 <body>
+<aside class="editor">
 <h1>Laporan Bulanan</h1>
 <label>Nama <input id="nama" autocomplete="name"></label>
 <label>Tupoksi <input id="tupoksi"></label>
@@ -49,11 +58,11 @@
 <div class="kal" id="kal"></div>
 <div id="info"></div>
 <button id="buat">Download PDF</button>
-<h2>Preview</h2>
-<div class="scroll"><table id="preview">
-  <thead><tr><th>NO</th><th>NAMA</th><th>HARI</th><th>TANGGAL</th><th>TUPOKSI</th><th>TARGET</th><th>REALISASI</th><th>FOTO</th></tr></thead>
-  <tbody></tbody>
-</table></div>
+</aside>
+<main class="pratinjau">
+  <iframe id="pdf" title="Preview PDF"></iframe>
+  <div id="pesan">Menyiapkan preview...</div>
+</main>
 
 <script src="jspdf.umd.min.js"></script>
 <script src="jspdf.plugin.autotable.min.js"></script>
@@ -119,10 +128,12 @@ $("berkas").onchange = async () => {
     return alert("Berkas tidak bisa dibaca sebagai PDF atau gagal disimpan.");
   }
   infoBerkas(b);
+  jadwalPreview();
 };
 
 $("jmlHal").value = localStorage.getItem("jmlHal") ?? 5;
-$("jmlHal").oninput = () => localStorage.setItem("jmlHal", $("jmlHal").value);
+$("jmlHal").oninput = () => { localStorage.setItem("jmlHal", $("jmlHal").value); jadwalPreview(); };
+$("tglSurat").oninput = () => jadwalPreview();
 
 $("foto").onchange = async () => {
   if (!$("foto").files.length) return;
@@ -152,16 +163,52 @@ function hitung() {
   $("info").textContent = `${tanggal.length} hari kerja`;
   // acak ulang hanya kalau jumlah baris berubah, supaya mengetik nama tidak mengubah foto
   if (urutan.length !== tanggal.length) urutan = acakFoto(tanggal.length, fotos.length);
-  $("preview").tBodies[0].replaceChildren(...barisLaporan(tanggal, $("nama").value, $("tupoksi").value).map((baris, i) => {
-    const tr = document.createElement("tr");
-    for (const v of baris) {
-      tr.append(Object.assign(document.createElement("td"), { textContent: v }));
+  jadwalPreview();
+}
+
+/** PDF final (laporan, atau berkas + laporan kalau berkas tersimpan). Dipakai preview dan download. */
+async function buatPdf() {
+  const [y, m] = pilihan();
+  const tanggal = hariKerja(y, m, kecuali);
+  if (!tanggal.length) throw new Error("Tidak ada hari kerja di bulan ini.");
+  const laporan = buatLaporan(jspdf.jsPDF, tanggal, $("nama").value.trim(), $("tupoksi").value.trim(), fotos, urutan);
+  const berkas = await ambilFile("berkas").catch(() => null);
+  if (!berkas) return laporan.output("arraybuffer");
+  if (!$("tglSurat").value) throw new Error("Isi tanggal surat lamaran dulu.");
+  return gabungBerkas(PDFLib, berkas.data, Number($("jmlHal").value) || 1, $("tglSurat").value,
+    laporan.output("arraybuffer"), cariTeks);
+}
+
+// pdf.js (~1,4MB) hanya dimuat kalau tanggal surat tidak bisa diganti langsung.
+const muatScript = (src) => new Promise((ok, gagal) =>
+  document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: gagal })));
+async function cariTeks(data) {
+  if (!window.pdfjsLib) {
+    await muatScript("pdf.min.js");
+    await muatScript("pdf.worker.min.js"); // worker di thread utama: jalan juga di file://
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.min.js";
+  }
+  return cariTanggalSurat(pdfjsLib, data);
+}
+
+// Preview dibuat ulang 0,5 detik setelah perubahan terakhir; hasil lama yang telat selesai diabaikan.
+let urlPreview, timerPreview, versiPreview = 0;
+function jadwalPreview() {
+  clearTimeout(timerPreview);
+  timerPreview = setTimeout(async () => {
+    const versi = ++versiPreview;
+    try {
+      const pdf = await buatPdf();
+      if (versi !== versiPreview) return;
+      const lama = urlPreview;
+      urlPreview = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      $("pdf").src = urlPreview + "#view=FitH";
+      if (lama) URL.revokeObjectURL(lama);
+      $("pesan").textContent = "";
+    } catch (e) {
+      if (versi === versiPreview) $("pesan").textContent = e.message;
     }
-    const td = document.createElement("td");
-    if (fotos.length) td.append(Object.assign(document.createElement("img"), { src: fotos[urutan[i]], alt: `Foto ${urutan[i] + 1}` }));
-    tr.append(td);
-    return tr;
-  }));
+  }, 500);
 }
 
 function gambar() {
@@ -197,20 +244,13 @@ function gambar() {
 
 $("bulan").onchange = () => $("bulan").value && gambar();
 $("buat").onclick = async () => {
-  const [y, m] = pilihan();
-  const tanggal = hariKerja(y, m, kecuali);
-  if (!tanggal.length) return alert("Tidak ada hari kerja di bulan ini.");
   if (!$("nama").value.trim() || !$("tupoksi").value.trim()) return alert("Isi Nama dan Tupoksi dulu.");
+  const [y, m] = pilihan();
   const namaFile = `${$("nama").value.trim()} ${BULAN[m - 1]} ${y}.pdf`;
   $("buat").disabled = true;
   $("buat").textContent = "Membuat PDF...";
   try {
-    const laporan = buatLaporan(jspdf.jsPDF, tanggal, $("nama").value.trim(), $("tupoksi").value.trim(), fotos, urutan);
-    const berkas = await ambilFile("berkas").catch(() => null);
-    if (!berkas) return laporan.save(namaFile);
-    if (!$("tglSurat").value) return alert("Isi tanggal surat lamaran dulu.");
-    const pdf = await gabungBerkas(PDFLib, berkas.data, Number($("jmlHal").value) || 1, $("tglSurat").value,
-      laporan.output("arraybuffer"));
+    const pdf = await buatPdf();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
     a.download = namaFile;

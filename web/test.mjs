@@ -48,4 +48,11 @@ assert.ok(isi.includes("(Surabaya, 31 Oktober 2026) Tj") && !isi.includes("Septe
 const kosong = await PDFDocument.create();
 kosong.addPage();
 await assert.rejects(globalThis.gabungBerkas(PDFLib, await kosong.save(), 1, "2026-10-31", lapDoc.output("arraybuffer")));
+await assert.rejects(globalThis.gabungBerkas(PDFLib, await kosong.save(), 1, "2026-10-31", lapDoc.output("arraybuffer"),
+  async () => null));
+
+// jalur tutup-dan-tulis: teks baru ditulis di posisi dari cariTeks
+const timpa = await PDFDocument.load(await globalThis.gabungBerkas(PDFLib, await kosong.save(), 1, "2026-10-31",
+  lapDoc.output("arraybuffer"), async () => ({ x: 375, y: 760, lebar: 147, ukuran: 12 })));
+assert.equal(timpa.getPageCount(), 1 + lapDoc.getNumberOfPages());
 console.log("OK");

@@ -82,8 +82,8 @@ const akhirBulanLalu = (tahun, bulan) => new Date(Date.UTC(tahun, bulan - 1, 0))
  * Halaman 1..jumlahHalaman dari berkas lamaran (tanggal surat diganti) + seluruh halaman laporan.
  * Laporan lama di akhir berkas dibuang karena tidak ikut diambil.
  */
-async function gabungBerkas(PDFLib, berkas, jumlahHalaman, tanggalSurat, laporan) {
-  const { PDFDocument, PDFArray, PDFName, StandardFonts, decodePDFRawStream } = PDFLib;
+async function gabungBerkas(PDFLib, berkas, jumlahHalaman, tanggalSurat, laporan, cariTeks) {
+  const { PDFDocument, PDFArray, PDFName, StandardFonts, decodePDFRawStream, rgb } = PDFLib;
   const asal = await PDFDocument.load(berkas);
   const hasil = await PDFDocument.create();
   const n = Math.min(jumlahHalaman, asal.getPageCount());
@@ -96,7 +96,7 @@ async function gabungBerkas(PDFLib, berkas, jumlahHalaman, tanggalSurat, laporan
   const lebar = (s) => font.widthOfTextAtSize(s, 11);
   const pola = /([\d.]+) 0 Td \((Surabaya, [^)]*)\) Tj T\* -[\d.]+ 0 Td/;
   const isi = halaman[0].node.get(PDFName.of("Contents"));
-  const refs = isi instanceof PDFArray ? isi.asArray() : [isi];
+  const refs = !isi ? [] : isi instanceof PDFArray ? isi.asArray() : [isi]; // halaman kosong tidak punya Contents
   const ketemu = refs.some((ref) => {
     const teks = Array.from(decodePDFRawStream(hasil.context.lookup(ref)).decode(), (b) => String.fromCharCode(b)).join("");
     if (!pola.test(teks)) return false;
@@ -108,11 +108,38 @@ async function gabungBerkas(PDFLib, berkas, jumlahHalaman, tanggalSurat, laporan
     hasil.context.assign(ref, hasil.context.flateStream(Uint8Array.from(baru, (c) => c.charCodeAt(0))));
     return true;
   });
-  if (!ketemu) throw new Error('Tanggal "Surabaya, ..." tidak ditemukan di halaman 1 berkas lamaran.');
+  if (!ketemu) {
+    // PDF lain (mis. dari Google Docs/iLovePDF) menyimpan teks sebagai kode glyph, jadi tidak bisa
+    // diganti langsung: cari posisinya (cariTeks, pakai pdf.js), tutup dengan putih, tulis tanggal baru
+    // rata kanan di posisi yang sama. Teks lama masih ada di bawah tutupan (terbaca kalau diblok).
+    const pos = cariTeks && await cariTeks(berkas);
+    if (!pos) throw new Error('Tanggal "Surabaya, ..." tidak ditemukan di halaman 1 berkas lamaran.');
+    const isiBaru = `Surabaya, ${tanggalPanjang(tanggalSurat)}`;
+    const surat = halaman[0];
+    surat.drawRectangle({ x: pos.x - 1, y: pos.y - pos.ukuran * 0.3, width: pos.lebar + 2, height: pos.ukuran * 1.3,
+      color: rgb(1, 1, 1) });
+    surat.drawText(isiBaru, { x: pos.x + pos.lebar - font.widthOfTextAtSize(isiBaru, pos.ukuran), y: pos.y,
+      size: pos.ukuran, font, color: rgb(0, 0, 0) });
+  }
 
   const lap = await PDFDocument.load(laporan);
   (await hasil.copyPages(lap, lap.getPageIndices())).forEach((p) => hasil.addPage(p));
   return hasil.save();
 }
 
-Object.assign(globalThis, { BULAN, hariKerja, barisLaporan, acakFoto, buatLaporan, akhirBulanLalu, gabungBerkas });
+/** Posisi teks "Surabaya, <tanggal>" di halaman 1 (koordinat PDF, baseline kiri) memakai pdf.js. */
+async function cariTanggalSurat(pdfjsLib, data) {
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(data).slice() }).promise; // pdf.js mengambil alih buffer
+  try {
+    const { items } = await (await doc.getPage(1)).getTextContent();
+    const item = items.find((i) => /Surabaya,\s*\d{1,2}\s+\S+\s+\d{4}/.test(i.str));
+    if (!item) return null;
+    const [a, b, , , x, y] = item.transform;
+    return { x, y, lebar: item.width, ukuran: Math.hypot(a, b) };
+  } finally {
+    doc.destroy();
+  }
+}
+
+Object.assign(globalThis, { BULAN, hariKerja, barisLaporan, acakFoto, buatLaporan, akhirBulanLalu, gabungBerkas,
+  cariTanggalSurat });

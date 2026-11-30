@@ -1,6 +1,7 @@
 // Naikkan versi kalau daftar FILES berubah, supaya cache lama dibuang.
-const CACHE = "laporan-v8";
-const FILES = ["./", "index.html", "laporan.js", "jspdf.umd.min.js", "jspdf.plugin.autotable.min.js", "pdf-lib.min.js", "libur.js",
+const CACHE = "laporan-v9";
+const FILES = ["./", "index.html", "laporan.js", "jspdf.umd.min.js", "jspdf.plugin.autotable.min.js", "pdf-lib.min.js",
+  "pdf.min.js", "pdf.worker.min.js", "libur.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
