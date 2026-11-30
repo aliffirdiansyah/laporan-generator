@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laporan Bulanan</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1d4ed8">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 480px; margin: 0 auto; padding: 16px; color: #111; }
+  label { display: block; margin-top: 10px; font-size: 14px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; }
+  .kal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 12px; }
+  .kal div { text-align: center; font-size: 12px; color: #555; }
+  .kal button { padding: 10px 0; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+  .kal button:disabled { color: #bbb; background: #f4f4f4; }
+  .kal button.libur { background: #d1d5db; }
+  .kal button.absen { background: #f87171; color: #fff; }
+  #info { margin: 10px 0; font-size: 14px; min-height: 1.2em; }
+  #buat { width: 100%; padding: 12px; font-size: 16px; background: #1d4ed8; color: #fff; border: 0; border-radius: 8px; }
+  small { color: #555; }
+  .legenda { font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .kotak { display: inline-block; width: 14px; height: 14px; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
+  .kotak.absen { background: #f87171; } .kotak.libur { background: #d1d5db; } .kotak.minggu { background: #f4f4f4; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  th, td { border: 1px solid #999; padding: 4px 6px; text-align: center; white-space: nowrap; }
+  th { background: #f3f4f6; }
+  #thumbs img { height: 60px; margin: 6px 4px 0 0; border: 1px solid #ccc; }
+  td img { height: 50px; display: block; }
+</style>
+</head>
+<body>
+<h1>Laporan Bulanan</h1>
+<label>Nama <input id="nama" autocomplete="name"></label>
+<label>Tupoksi <input id="tupoksi"></label>
+<label>Bulan <input id="bulan" type="month"></label>
+<label>Foto geotag (pilih sekali, dipakai bergiliran tiap baris) <input id="foto" type="file" accept="image/*" multiple></label>
+<div id="thumbs"></div>
+<label>Berkas lamaran (PDF, pilih sekali) <input id="berkas" type="file" accept="application/pdf"></label>
+<small id="berkasInfo">Belum ada berkas. Tanpa berkas, yang di-download hanya laporan.</small>
+<label>Ambil halaman berkas 1 sampai <input id="jmlHal" type="number" min="1" value="5"></label>
+<small>Halaman setelahnya (laporan bulan lalu) dibuang dan diganti laporan baru.</small>
+<label>Tanggal surat lamaran <input id="tglSurat" type="date"></label>
+<p><small>Klik/ketuk angka tanggal di kalender bawah ini untuk menandai hari kamu <b>tidak masuk</b> (kotak jadi merah). Klik sekali lagi untuk membatalkan. Tanggal merah dan abu-abu tidak masuk laporan.</small></p>
+<p class="legenda"><span class="kotak"></span> masuk <span class="kotak absen"></span> tidak masuk <span class="kotak libur"></span> libur nasional <span class="kotak minggu"></span> Minggu</p>
+<div class="kal" id="kal"></div>
+<div id="info"></div>
+<button id="buat">Download PDF</button>
+<h2>Preview</h2>
+<div class="scroll"><table id="preview">
+  <thead><tr><th>NO</th><th>NAMA</th><th>HARI</th><th>TANGGAL</th><th>TUPOKSI</th><th>TARGET</th><th>REALISASI</th><th>FOTO</th></tr></thead>
+  <tbody></tbody>
+</table></div>
+
+<script src="jspdf.umd.min.js"></script>
+<script src="jspdf.plugin.autotable.min.js"></script>
+<script src="pdf-lib.min.js"></script>
+<script src="laporan.js"></script>
+<script src="libur.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const libur = LIBUR;
+let kecuali = new Set();
+// Foto hanya disimpan di browser ini (localStorage), tidak pernah diunggah ke server.
+let fotos = JSON.parse(localStorage.getItem("foto") ?? "[]");
+
+function tampilFoto() {
+  $("thumbs").replaceChildren(...fotos.map((src, i) =>
+    Object.assign(document.createElement("img"), { src, alt: `Foto ${i + 1}` })));
+}
+
+// Perkecil ke tinggi 600px JPEG agar muat di localStorage (batas ~5MB).
+const kecilkan = (file) => new Promise((ok, gagal) => {
+  const img = new Image();
+  img.onload = () => {
+    const s = Math.min(1, 600 / img.height);
+    const c = Object.assign(document.createElement("canvas"), { width: img.width * s, height: img.height * s });
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    ok(c.toDataURL("image/jpeg", 0.85));
+  };
+  img.onerror = gagal;
+  img.src = URL.createObjectURL(file);
+});
+
+// Berkas lamaran berisi data pribadi (KTP, alamat): hanya disimpan di IndexedDB browser ini.
+const db = new Promise((ok, gagal) => {
+  const r = indexedDB.open("laporan", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("file");
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => gagal(r.error);
+});
+const simpanFile = async (k, v) => {
+  const tx = (await db).transaction("file", "readwrite");
+  tx.objectStore("file").put(v, k);
+  return new Promise((ok, gagal) => { tx.oncomplete = ok; tx.onerror = () => gagal(tx.error); });
+};
+const ambilFile = async (k) => {
+  const r = (await db).transaction("file").objectStore("file").get(k);
+  return new Promise((ok, gagal) => { r.onsuccess = () => ok(r.result); r.onerror = () => gagal(r.error); });
+};
+const infoBerkas = (b) => {
+  $("berkasInfo").textContent = b ? `Tersimpan: ${b.nama}` : "Belum ada berkas. Tanpa berkas, yang di-download hanya laporan.";
+};
+ambilFile("berkas").then(infoBerkas).catch(() => {});
+
+$("berkas").onchange = async () => {
+  const f = $("berkas").files[0];
+  if (!f) return;
+  const b = { nama: f.name, data: await f.arrayBuffer() };
+  try {
+    await PDFLib.PDFDocument.load(b.data); // pastikan PDF valid sebelum disimpan
+    await simpanFile("berkas", b);
+  } catch {
+    return alert("Berkas tidak bisa dibaca sebagai PDF atau gagal disimpan.");
+  }
+  infoBerkas(b);
+};
+
+$("jmlHal").value = localStorage.getItem("jmlHal") ?? 5;
+$("jmlHal").oninput = () => localStorage.setItem("jmlHal", $("jmlHal").value);
+
+$("foto").onchange = async () => {
+  if (!$("foto").files.length) return;
+  const baru = await Promise.all([...$("foto").files].map(kecilkan));
+  try {
+    localStorage.setItem("foto", JSON.stringify(baru));
+  } catch {
+    return alert("Foto terlalu banyak/besar untuk disimpan. Pilih lebih sedikit foto.");
+  }
+  fotos = baru;
+  tampilFoto();
+  hitung();
+};
+
+for (const k of ["nama", "tupoksi"]) {
+  $(k).value = localStorage.getItem(k) ?? "";
+  $(k).oninput = () => { localStorage.setItem(k, $(k).value); hitung(); };
+}
+const now = new Date();
+$("bulan").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+const pilihan = () => $("bulan").value.split("-").map(Number);
+function hitung() {
+  const tanggal = hariKerja(...pilihan(), kecuali);
+  $("info").textContent = `${tanggal.length} hari kerja`;
+  $("preview").tBodies[0].replaceChildren(...barisLaporan(tanggal, $("nama").value, $("tupoksi").value).map((baris, i) => {
+    const tr = document.createElement("tr");
+    for (const v of baris) {
+      tr.append(Object.assign(document.createElement("td"), { textContent: v }));
+    }
+    const td = document.createElement("td");
+    if (fotos.length) td.append(Object.assign(document.createElement("img"), { src: fotos[i % fotos.length], alt: `Foto ${i % fotos.length + 1}` }));
+    tr.append(td);
+    return tr;
+  }));
+}
+
+function gambar() {
+  const [y, m] = pilihan();
+  $("tglSurat").value = akhirBulanLalu(y, m);
+  const kal = $("kal");
+  kal.replaceChildren(...["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((h) =>
+    Object.assign(document.createElement("div"), { textContent: h })));
+  const prefix = `${y}-${String(m).padStart(2, "0")}-`;
+  kecuali = new Set(Object.keys(libur).filter((t) => t.startsWith(prefix)));
+  const awal = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // Senin = 0
+  for (let i = 0; i < awal; i++) kal.append(document.createElement("span"));
+  const jumlah = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  for (let d = 1; d <= jumlah; d++) {
+    const t = prefix + String(d).padStart(2, "0");
+    const b = Object.assign(document.createElement("button"), { textContent: d, type: "button" });
+    b.setAttribute("aria-label", `${d} ${BULAN[m - 1]}${libur[t] ? ", " + libur[t] : ""}`);
+    if (new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0) b.disabled = true;
+    else {
+      if (libur[t]) { b.className = "libur"; b.title = libur[t]; }
+      b.setAttribute("aria-pressed", kecuali.has(t));
+      b.onclick = () => {
+        if (kecuali.delete(t)) b.className = "";
+        else { kecuali.add(t); b.className = "absen"; }
+        b.setAttribute("aria-pressed", kecuali.has(t));
+        hitung();
+      };
+    }
+    kal.append(b);
+  }
+  hitung();
+}
+
+$("bulan").onchange = () => $("bulan").value && gambar();
+$("buat").onclick = async () => {
+  const [y, m] = pilihan();
+  const tanggal = hariKerja(y, m, kecuali);
+  if (!tanggal.length) return alert("Tidak ada hari kerja di bulan ini.");
+  if (!$("nama").value.trim() || !$("tupoksi").value.trim()) return alert("Isi Nama dan Tupoksi dulu.");
+  const namaFile = `${$("nama").value.trim()} ${BULAN[m - 1]} ${y}.pdf`;
+  $("buat").disabled = true;
+  $("buat").textContent = "Membuat PDF...";
+  try {
+    const laporan = buatLaporan(jspdf.jsPDF, tanggal, $("nama").value.trim(), $("tupoksi").value.trim(), fotos);
+    const berkas = await ambilFile("berkas").catch(() => null);
+    if (!berkas) return laporan.save(namaFile);
+    if (!$("tglSurat").value) return alert("Isi tanggal surat lamaran dulu.");
+    const pdf = await gabungBerkas(PDFLib, berkas.data, Number($("jmlHal").value) || 1, $("tglSurat").value,
+      laporan.output("arraybuffer"));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+    a.download = namaFile;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) {
+    alert("Gagal membuat PDF: " + e.message);
+  } finally {
+    $("buat").disabled = false;
+    $("buat").textContent = "Download PDF";
+  }
+};
+
+tampilFoto();
+gambar();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {}); // gagal di file://, wajar
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Berisi nama dan foto geotag asli, jangan di-commit
+template.xlsx
+__pycache__/
+node_modules/
