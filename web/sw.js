@@ -1,5 +1,5 @@
 // Naikkan versi kalau daftar FILES berubah, supaya cache lama dibuang.
-const CACHE = "laporan-v10";
+const CACHE = "laporan-v11";
 const FILES = ["./", "index.html", "laporan.js", "jspdf.umd.min.js", "jspdf.plugin.autotable.min.js", "pdf-lib.min.js",
   "pdf.min.js", "pdf.worker.min.js", "libur.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png"];

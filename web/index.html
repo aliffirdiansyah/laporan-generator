@@ -58,6 +58,8 @@
 <div class="kal" id="kal"></div>
 <div id="info"></div>
 <button id="buat">Download PDF</button>
+<button id="simpanFolder" type="button" hidden>Simpan ke folder laporan</button>
+<small id="folderInfo"></small>
 </aside>
 <main class="pratinjau">
   <iframe id="pdf" title="Preview PDF"></iframe>
@@ -246,26 +248,63 @@ function gambar() {
 }
 
 $("bulan").onchange = () => $("bulan").value && gambar();
-$("buat").onclick = async () => {
+/** Buat PDF lalu serahkan ke `kirim(pdf, y, m, nama)`; tombol dikunci selama proses. */
+async function prosesTombol(tombol, kirim) {
   if (!$("nama").value.trim() || !$("tupoksi").value.trim()) return alert("Isi Nama dan Tupoksi dulu.");
-  const [y, m] = pilihan();
-  const namaFile = `${$("nama").value.trim()} ${BULAN[m - 1]} ${y}.pdf`;
-  $("buat").disabled = true;
-  $("buat").textContent = "Membuat PDF...";
+  const label = tombol.textContent;
+  tombol.disabled = true;
+  tombol.textContent = "Membuat PDF...";
   try {
-    const pdf = await buatPdf();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
-    a.download = namaFile;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    await kirim(await buatPdf(), ...pilihan(), $("nama").value.trim());
   } catch (e) {
-    alert("Gagal membuat PDF: " + e.message);
+    if (e.name !== "AbortError") alert("Gagal: " + e.message); // AbortError = pilih folder dibatalkan
   } finally {
-    $("buat").disabled = false;
-    $("buat").textContent = "Download PDF";
+    tombol.disabled = false;
+    tombol.textContent = label;
   }
+}
+
+$("buat").onclick = () => prosesTombol($("buat"), (pdf, y, m, nama) => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+  a.download = `${nama.toUpperCase()}.pdf`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+// Simpan langsung ke folder bersama, mis. \\10.21.33.232\...\04. LAPORAN BULANAN SURVEYOR.
+// Struktur di dalamnya: "02. 2026\11. NOVEMBER 2026\NAMA.pdf". Hanya Chrome/Edge desktop.
+const cariFolder = async (induk, cocok) => {
+  for await (const [n, h] of induk.entries()) if (h.kind === "directory" && cocok(n.trim().toUpperCase())) return h;
 };
+async function folderInduk() {
+  let h = await ambilFile("folderLaporan").catch(() => null);
+  if (h && await h.requestPermission({ mode: "readwrite" }) === "granted") return h;
+  h = await showDirectoryPicker({ id: "laporan", mode: "readwrite" });
+  await simpanFile("folderLaporan", h);
+  infoFolder(h);
+  return h;
+}
+const infoFolder = (h) => { $("folderInfo").textContent = h ? `Folder: ${h.name}` : ""; };
+if (window.showDirectoryPicker) {
+  $("simpanFolder").hidden = false;
+  ambilFile("folderLaporan").then(infoFolder).catch(() => {});
+}
+$("simpanFolder").onclick = () => prosesTombol($("simpanFolder"), async (pdf, y, m, nama) => {
+  const induk = await folderInduk();
+  const fTahun = await cariFolder(induk, (n) => n === String(y) || n.endsWith(` ${y}`));
+  if (!fTahun) throw new Error(`Folder tahun ${y} tidak ada di "${induk.name}". Buat dulu, mis. "03. ${y}".`);
+  const namaBulan = `${m}. ${BULAN[m - 1].toUpperCase()} ${y}`;
+  const fBulan = await cariFolder(fTahun, (n) => n === namaBulan) ??
+    await fTahun.getDirectoryHandle(namaBulan, { create: true });
+  const namaFile = `${nama.toUpperCase()}.pdf`;
+  const ada = await fBulan.getFileHandle(namaFile).then(() => true, () => false);
+  if (ada && !confirm(`${namaFile} sudah ada di "${fBulan.name}". Timpa?`)) return;
+  const w = await (await fBulan.getFileHandle(namaFile, { create: true })).createWritable();
+  await w.write(pdf);
+  await w.close();
+  alert(`Tersimpan: ${induk.name}\\${fTahun.name}\\${fBulan.name}\\${namaFile}`);
+});
 
 tampilFoto();
 gambar();
