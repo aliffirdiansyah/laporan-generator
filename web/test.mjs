@@ -21,6 +21,12 @@ assert.deepEqual(barisLaporan(["2026-10-01", "2026-10-03"], "Uji", "T"),
 
 const pdf = buatLaporan(jsPDF, okt.slice(0, 3), "Uji", "Tupoksi Uji").output();
 assert.ok(pdf.startsWith("%PDF") && pdf.includes("Kamis") && pdf.includes("Tupoksi Uji"));
+// 3 foto untuk 25 hari: dibagi rata (8/8/9) dan semua indeks valid
+const acak = globalThis.acakFoto(25, 3);
+assert.equal(acak.length, 25);
+assert.deepEqual([0, 1, 2].map((k) => acak.filter((x) => x === k).length).sort(), [8, 8, 9]);
+assert.deepEqual(globalThis.acakFoto(5, 0), []);
+
 // Gabung: berkas 4 halaman, ambil 2, tambah laporan
 assert.equal(globalThis.akhirBulanLalu(2026, 10), "2026-09-30");
 assert.equal(globalThis.akhirBulanLalu(2027, 1), "2026-12-31");

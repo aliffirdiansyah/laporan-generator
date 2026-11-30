@@ -36,8 +36,9 @@
 <label>Nama <input id="nama" autocomplete="name"></label>
 <label>Tupoksi <input id="tupoksi"></label>
 <label>Bulan <input id="bulan" type="month"></label>
-<label>Foto geotag (pilih sekali, dipakai bergiliran tiap baris) <input id="foto" type="file" accept="image/*" multiple></label>
+<label>Foto geotag (pilih sekaligus, misal 3 foto; dibagi rata & diacak per hari) <input id="foto" type="file" accept="image/*" multiple></label>
 <div id="thumbs"></div>
+<button id="acak" type="button">Acak ulang foto</button>
 <label>Berkas lamaran (PDF, pilih sekali) <input id="berkas" type="file" accept="application/pdf"></label>
 <small id="berkasInfo">Belum ada berkas. Tanpa berkas, yang di-download hanya laporan.</small>
 <label>Ambil halaman berkas 1 sampai <input id="jmlHal" type="number" min="1" value="5"></label>
@@ -65,6 +66,7 @@ const libur = LIBUR;
 let kecuali = new Set();
 // Foto hanya disimpan di browser ini (localStorage), tidak pernah diunggah ke server.
 let fotos = JSON.parse(localStorage.getItem("foto") ?? "[]");
+let urutan = []; // indeks foto per baris; preview dan PDF memakai urutan yang sama
 
 function tampilFoto() {
   $("thumbs").replaceChildren(...fotos.map((src, i) =>
@@ -131,9 +133,11 @@ $("foto").onchange = async () => {
     return alert("Foto terlalu banyak/besar untuk disimpan. Pilih lebih sedikit foto.");
   }
   fotos = baru;
+  urutan = [];
   tampilFoto();
   hitung();
 };
+$("acak").onclick = () => { urutan = []; hitung(); };
 
 for (const k of ["nama", "tupoksi"]) {
   $(k).value = localStorage.getItem(k) ?? "";
@@ -146,13 +150,15 @@ const pilihan = () => $("bulan").value.split("-").map(Number);
 function hitung() {
   const tanggal = hariKerja(...pilihan(), kecuali);
   $("info").textContent = `${tanggal.length} hari kerja`;
+  // acak ulang hanya kalau jumlah baris berubah, supaya mengetik nama tidak mengubah foto
+  if (urutan.length !== tanggal.length) urutan = acakFoto(tanggal.length, fotos.length);
   $("preview").tBodies[0].replaceChildren(...barisLaporan(tanggal, $("nama").value, $("tupoksi").value).map((baris, i) => {
     const tr = document.createElement("tr");
     for (const v of baris) {
       tr.append(Object.assign(document.createElement("td"), { textContent: v }));
     }
     const td = document.createElement("td");
-    if (fotos.length) td.append(Object.assign(document.createElement("img"), { src: fotos[i % fotos.length], alt: `Foto ${i % fotos.length + 1}` }));
+    if (fotos.length) td.append(Object.assign(document.createElement("img"), { src: fotos[urutan[i]], alt: `Foto ${urutan[i] + 1}` }));
     tr.append(td);
     return tr;
   }));
@@ -199,7 +205,7 @@ $("buat").onclick = async () => {
   $("buat").disabled = true;
   $("buat").textContent = "Membuat PDF...";
   try {
-    const laporan = buatLaporan(jspdf.jsPDF, tanggal, $("nama").value.trim(), $("tupoksi").value.trim(), fotos);
+    const laporan = buatLaporan(jspdf.jsPDF, tanggal, $("nama").value.trim(), $("tupoksi").value.trim(), fotos, urutan);
     const berkas = await ambilFile("berkas").catch(() => null);
     if (!berkas) return laporan.save(namaFile);
     if (!$("tglSurat").value) return alert("Isi tanggal surat lamaran dulu.");

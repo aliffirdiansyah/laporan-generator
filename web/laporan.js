@@ -22,8 +22,22 @@ function hariKerja(tahun, bulan, kecuali) {
 const barisLaporan = (tanggal, nama, tupoksi) =>
   tanggal.map((t, i) => [i + 1, nama, namaHari(t), formatTanggal(t), tupoksi, 1, 1]);
 
-/** PDF A4 dengan layout laporan Oktober. `jsPDF` harus sudah memuat plugin autotable. */
-function buatLaporan(jsPDF, tanggal, nama, tupoksi, fotos = []) {
+/** Indeks foto per baris: tiap foto dipakai sama rata (selisih maks 1), urutannya diacak. */
+function acakFoto(jumlahBaris, jumlahFoto) {
+  if (!jumlahFoto) return [];
+  const urutan = Array.from({ length: jumlahBaris }, (_, i) => i % jumlahFoto);
+  for (let i = urutan.length - 1; i > 0; i--) { // Fisher-Yates
+    const j = Math.floor(Math.random() * (i + 1));
+    [urutan[i], urutan[j]] = [urutan[j], urutan[i]];
+  }
+  return urutan;
+}
+
+/**
+ * PDF A4 dengan layout laporan Oktober. `jsPDF` harus sudah memuat plugin autotable.
+ * `urutan[i]` = indeks foto untuk baris i (lihat acakFoto); default bergiliran.
+ */
+function buatLaporan(jsPDF, tanggal, nama, tupoksi, fotos = [], urutan = tanggal.map((_, i) => i % fotos.length)) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const lebarExcel = [11.5, 20.83, 12.66, 16.16, 31.33, 11.5, 15.16, 20.83];
   const skala = 190 / lebarExcel.reduce((a, b) => a + b); // 210mm - margin 2x10mm
@@ -49,7 +63,7 @@ function buatLaporan(jsPDF, tanggal, nama, tupoksi, fotos = []) {
     body: barisLaporan(tanggal, nama, tupoksi).map((b) => [...b, ""]),
     didDrawCell: ({ section, column, row, cell }) => {
       if (section !== "body" || column.index !== 7 || !fotos.length) return;
-      const k = row.index % fotos.length;
+      const k = urutan[row.index];
       // alias "foto-k" supaya foto yang sama hanya disimpan sekali di PDF
       doc.addImage(fotos[k], "JPEG", cell.x + (cell.width - fotoW) / 2, cell.y + (cell.height - fotoH) / 2,
         fotoW, fotoH, `foto-${k}`);
@@ -101,4 +115,4 @@ async function gabungBerkas(PDFLib, berkas, jumlahHalaman, tanggalSurat, laporan
   return hasil.save();
 }
 
-Object.assign(globalThis, { BULAN, hariKerja, barisLaporan, buatLaporan, akhirBulanLalu, gabungBerkas });
+Object.assign(globalThis, { BULAN, hariKerja, barisLaporan, acakFoto, buatLaporan, akhirBulanLalu, gabungBerkas });
