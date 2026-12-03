@@ -159,7 +159,7 @@ const now = new Date();
 $("bulan").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
 const pilihan = () => $("bulan").value.split("-").map(Number);
-const UPAH_HARIAN = 157000; // hanya ditampilkan di editor, tidak masuk PDF
+const UPAH_HARIAN = 157590; // hanya ditampilkan di editor, tidak masuk PDF
 function hitung() {
   const tanggal = hariKerja(...pilihan(), kecuali);
   const gaji = tanggal.length * UPAH_HARIAN;
